@@ -1,0 +1,630 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GOLI-TECH 売上管理</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf3ef;color:#20352a;font:16px Arial,sans-serif}
+main{max-width:1100px;margin:auto;padding:14px}
+header{background:#17643d;color:white;padding:22px;border-radius:14px}
+h1{margin:0 0 10px}h2{font-size:20px}
+section,.stat{background:white;padding:16px;border-radius:12px;margin:12px 0}
+label{display:block;font-weight:bold;margin:12px 0 6px}
+input,select,button{font:inherit;padding:12px;border:1px solid #bbc9bf;border-radius:8px}
+input,select{width:100%}
+button{cursor:pointer;background:white;margin:4px}
+.green{background:#17643d;color:white}
+.red{background:#c73535;color:white}
+.full{width:100%;margin:12px 0}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1;min-width:0}
+.summary,.graphs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.stat{text-align:center;padding:14px 5px}
+.big{font-size:clamp(16px,3vw,28px);font-weight:bold;overflow-wrap:anywhere}
+.orange{color:#dc801e}
+.minus{color:#c73535}
+.plus{color:#17643d}
+svg{width:100%;max-width:200px;display:block;margin:auto}
+.legend{font-size:14px;margin:10px 0}
+.dot{display:inline-block;width:12px;height:12px;margin-right:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:8px 4px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}
+.record{padding:12px 0;border-bottom:1px solid #ddd}
+small{color:#65736b}
+[hidden]{display:none!important}
+#printDetails{display:none}
+
+/* 一棟請負の数字を右横に表示 */
+.contractRow{display:flex;gap:6px;align-items:center}
+.contractRow>select{flex:1;min-width:0}
+.partButtons{display:flex;gap:3px;flex-shrink:0}
+.partButtons button{
+ width:35px;padding:12px 0;margin:0;
+}
+.partButtons button.active{
+ background:#17643d;color:white;border-color:#17643d;
+}
+
+@media(max-width:750px){
+.graphs{grid-template-columns:1fr}
+}
+@media print{
+@page{size:A4 portrait;margin:10mm}
+body{background:white;font-size:11px}
+main{padding:0}
+.noPrint{display:none!important}
+#printDetails{display:block}
+.graphs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.graphs section{padding:8px;border:1px solid #ddd;break-inside:avoid}
+svg{max-width:120px}
+.legend{font-size:10px}
+.big{font-size:16px}
+h2{font-size:14px}
+tr{break-inside:avoid}
+*{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<main>
+<section class="noPrint">
+<label>言語 / Language</label>
+<select id="language">
+<option value="ja">日本語</option>
+<option value="en">English</option>
+</select>
+</section>
+
+<header>
+<h1 id="companyTitle">株式会社ゴリテック</h1>
+<div data-t="subtitle"></div>
+<div id="reportMonth"></div>
+</header>
+
+<section class="noPrint">
+<div class="row">
+<button data-t="prev" onclick="moveMonth(-1)"></button>
+<strong id="monthTitle"></strong>
+<button data-t="next" onclick="moveMonth(1)"></button>
+</div>
+<button class="full" data-t="settings" onclick="$('settings').hidden=!$('settings').hidden"></button>
+<div id="settings" hidden>
+<label data-t="company"></label>
+<input id="companyInput">
+<button class="green full" data-t="saveSettings" onclick="saveCompany()"></button>
+</div>
+</section>
+
+<section class="noPrint">
+<h2 id="formTitle"></h2>
+<form id="entryForm">
+<label data-t="date"></label>
+<input id="date" type="date" required>
+<label data-t="type"></label>
+<select id="group"></select>
+<label data-t="category"></label>
+
+<div class="contractRow">
+<select id="category"></select>
+<div id="partArea" class="partButtons" hidden>
+<button type="button" data-part="1" onclick="choosePart('1')">1</button>
+<button type="button" data-part="2" onclick="choosePart('2')">2</button>
+<button type="button" data-part="3" onclick="choosePart('3')">3</button>
+<button type="button" data-part="4" onclick="choosePart('4')">4</button>
+</div>
+</div>
+
+<label data-t="site"></label>
+<input id="site">
+<label id="priceLabel"></label>
+<input id="price" type="number" min="1" step="1" required>
+
+<div id="quantityArea">
+<label data-t="quantity"></label>
+<input id="quantity" type="number" min="1" step="1" value="1" required>
+</div>
+
+<label data-t="total"></label>
+<div class="big" id="preview">0円</div>
+<button class="green full" type="submit" id="saveButton"></button>
+<button class="full" type="button" id="cancelButton" data-t="cancel" onclick="resetForm()" hidden></button>
+</form>
+<p id="status"></p>
+</section>
+
+<div class="summary">
+<div class="stat"><span data-t="revenue"></span><div class="big orange" id="totalIncome"></div></div>
+<div class="stat"><span data-t="spending"></span><div class="big minus" id="totalExpense"></div></div>
+<div class="stat"><span data-t="profit"></span><div class="big plus" id="totalProfit"></div></div>
+</div>
+
+<div class="graphs">
+<section><h2 data-t="incomeChart"></h2><div id="incomeChartBody"></div></section>
+<section><h2 data-t="deductionChart"></h2><div id="deductionChartBody"></div></section>
+<section><h2 data-t="balanceChart"></h2><div id="balanceChartBody"></div></section>
+</div>
+
+<section>
+<h2 data-t="expenseBreakdown"></h2>
+<div id="expenseDetails"></div>
+<small data-t="taxNote"></small>
+</section>
+
+<section class="noPrint">
+<h2 data-t="savedRecords"></h2>
+<div id="records"></div>
+</section>
+
+<section id="printDetails">
+<h2 data-t="monthlyDetails"></h2>
+<div id="printTable"></div>
+</section>
+
+<section class="noPrint">
+<h2 data-t="files"></h2>
+<div class="row">
+<button class="green" data-t="csv" onclick="exportCSV()"></button>
+<button class="red" data-t="pdf" onclick="window.print()"></button>
+</div>
+<div class="row">
+<button data-t="backup" onclick="backup()"></button>
+<button data-t="restore" onclick="$('restoreFile').click()"></button>
+</div>
+<input type="file" id="restoreFile" accept=".json,application/json" hidden>
+<p><small data-t="storageNote"></small></p>
+</section>
+</main>
+
+<script>
+"use strict";
+const KEY="golitech_sales_v3";
+const LANGKEY="golitech_language";
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,"0");
+const today=new Date();
+let year=today.getFullYear();
+let month=today.getMonth();
+let editing=null,lang="ja",blocked=false;
+let selectedPart="1";
+
+const categories={
+ income:["土台","上棟","フレーミング","一棟請負","その他"],
+ deduction:["土台マイナス","上棟マイナス","とびマイナス","施工ミスマイナス"],
+ expense:["人件費","外注費","材料費","車両費","燃料費","高速代","保険料","事務経費","その他"]
+};
+const prices={"土台":33000,"上棟":135000,"フレーミング":330000};
+const colors={
+ income:["#ef9b36","#db7025","#f4c44e","#ae591d","#d7ad79"],
+ deduction:["#b82032","#e04646","#f18b8b","#8c253c"],
+ expense:["#3386bc","#4ca4d0","#6bb9dc","#296f9f","#8ac9df","#517fbd","#95a8d5","#77b4a7","#a2a2a2"]
+};
+
+const T={
+ subtitle:["施工・売上・収支管理","Construction, Sales & Finance"],
+ prev:["◀ 前月","◀ Previous"],
+ next:["翌月 ▶","Next ▶"],
+ settings:["会社設定","Company settings"],
+ company:["会社名","Company name"],
+ saveSettings:["設定を保存","Save settings"],
+ date:["日付","Date"],
+ type:["登録区分","Type"],
+ category:["項目","Category"],
+ contract:["一棟請負","Full-house contract"],
+ site:["現場名・内容","Site / Description"],
+ price:["単価（税込・円）","Unit price (JPY, tax included)"],
+ amount:["金額（税込・円）","Amount (JPY, tax included)"],
+ quantity:["数量・件数","Quantity"],
+ total:["合計金額（税込）","Total (tax included)"],
+ revenue:["売上合計","Total revenue"],
+ spending:["支出合計","Total spending"],
+ profit:["利益","Profit"],
+ incomeChart:["① 収入グラフ","① Revenue chart"],
+ deductionChart:["② 赤点グラフ","② Deduction chart"],
+ balanceChart:["③ 総合収支グラフ","③ Financial chart"],
+ expenseBreakdown:["支出内訳","Expense breakdown"],
+ savedRecords:["登録済み明細","Saved transactions"],
+ monthlyDetails:["月間収支明細（税込）","Monthly transactions"],
+ files:["ファイル保存","File export"],
+ csv:["CSV保存","Export CSV"],
+ pdf:["PDF保存","Export PDF"],
+ backup:["バックアップ","Backup"],
+ restore:["データ復元","Restore data"],
+ taxNote:["すべて税込。利益は登録金額から計算した概算です。","Tax included. Profit is an estimate."],
+ storageNote:["データはブラウザ内に自動保存されます。定期的にバックアップしてください。","Data is saved in this browser. Back up regularly."],
+ formTitle:["施工・収支登録","Add transaction"],
+ editTitle:["登録内容の編集","Edit transaction"],
+ save:["登録・自動保存","Save transaction"],
+ saveEdit:["変更を保存","Save changes"],
+ cancel:["編集キャンセル","Cancel edit"],
+ edit:["編集","Edit"],
+ delete:["削除","Delete"],
+ empty:["登録された明細はありません。","No transactions this month."],
+ saved:["保存しました ✓","Saved ✓"],
+ deductionTotal:["赤点合計","Total deductions"],
+ expenseTotal:["経費合計","Total expenses"],
+ deficit:["赤字額","Deficit"],
+ covered:["収入で賄えた支出","Covered spending"],
+ income:["収入","Income"],
+ deduction:["赤点・マイナス","Deductions"],
+ expense:["経費","Expenses"],
+ "土台":["土台","Foundation"],
+ "上棟":["上棟","Erection"],
+ "フレーミング":["フレーミング","Framing"],
+ "一棟請負":["一棟請負","Full-house contract"],
+ "その他":["その他","Other"],
+ "土台マイナス":["土台マイナス","Foundation deduction"],
+ "上棟マイナス":["上棟マイナス","Erection deduction"],
+ "とびマイナス":["とびマイナス","Tobi deduction"],
+ "施工ミスマイナス":["施工ミスマイナス","Workmanship deduction"],
+ "人件費":["人件費","Labor"],
+ "外注費":["外注費","Subcontractors"],
+ "材料費":["材料費","Materials"],
+ "車両費":["車両費","Vehicles"],
+ "燃料費":["燃料費","Fuel"],
+ "高速代":["高速代","Tolls"],
+ "保険料":["保険料","Insurance"],
+ "事務経費":["事務経費","Office costs"],
+ invalid:["日付・金額・数量を確認してください。","Check date, price and quantity."],
+ loadError:["保存データを読み込めません。バックアップから復元してください。","Cannot load saved data. Restore a backup."],
+ saveError:["保存できませんでした。","Could not save data."],
+ deleteConfirm:["この明細を削除しますか？","Delete this transaction?"],
+ restoreConfirm:["現在のデータを置き換えますか？","Replace current data?"],
+ restored:["復元しました。","Restored."],
+ restoreError:["バックアップを読み込めませんでした。","Could not read backup."],
+ unspecified:["未分類","Unclassified"]
+};
+
+const tr=k=>T[k]?T[k][lang==="en"?1:0]:k;
+const yen=n=>Number(n).toLocaleString(lang==="en"?"en-US":"ja-JP")+(lang==="en"?" JPY":"円");
+const dateString=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const monthKey=()=>year+"-"+pad(month+1);
+const monthLabel=()=>lang==="en"?year+"/"+pad(month+1):year+"年"+(month+1)+"月";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+
+let data={company:"株式会社ゴリテック",records:[]};
+
+function valid(x){
+ return x&&typeof x.company==="string"&&Array.isArray(x.records)&&
+ x.records.every(r=>r&&typeof r.id==="string"&&
+ /^\d{4}-\d{2}-\d{2}$/.test(r.date)&&
+ Object.prototype.hasOwnProperty.call(categories,r.group)&&
+ categories[r.group].includes(r.category)&&
+ typeof r.site==="string"&&
+ Number.isSafeInteger(r.price)&&r.price>0&&
+ Number.isSafeInteger(r.quantity)&&r.quantity>0&&
+ Number.isSafeInteger(r.price*r.quantity)&&
+ (r.partNumber===undefined||
+ (r.group==="income"&&r.category==="一棟請負"&&
+ ["1","2","3","4"].includes(String(r.partNumber)))))&&
+ new Set(x.records.map(r=>r.id)).size===x.records.length;
+}
+
+try{
+ lang=localStorage.getItem(LANGKEY)==="en"?"en":"ja";
+ const raw=localStorage.getItem(KEY);
+ if(raw){
+  const saved=JSON.parse(raw);
+  if(!valid(saved))throw Error();
+  data=saved;
+ }
+}catch(e){
+ blocked=true;
+ alert(tr("loadError"));
+}
+
+function persist(next,restore=false){
+ if(blocked&&!restore){
+  alert(tr("loadError"));return false;
+ }
+ try{
+  localStorage.setItem(KEY,JSON.stringify(next));
+  data=next;blocked=false;return true;
+ }catch(e){alert(tr("saveError"));return false;}
+}
+
+const amount=r=>r.price*r.quantity;
+const records=()=>data.records.filter(r=>r.date.startsWith(monthKey()+"-")).sort((a,b)=>a.date.localeCompare(b.date));
+const isPart=()=>$("group").value==="income"&&$("category").value==="一棟請負";
+
+function choosePart(n){
+ selectedPart=n;
+ document.querySelectorAll("[data-part]").forEach(b=>{
+  const active=b.dataset.part===n;
+  b.classList.toggle("active",active);
+  b.setAttribute("aria-pressed",String(active));
+ });
+}
+
+function saveCompany(){
+ const company=$("companyInput").value.trim();
+ if(company&&persist({...data,company})){
+  $("settings").hidden=true;render();
+ }
+}
+
+function moveMonth(n){
+ const d=new Date(year,month+n,1);
+ year=d.getFullYear();month=d.getMonth();
+ resetForm();render();
+}
+
+function updateGroups(selected="income"){
+ $("group").replaceChildren(...Object.keys(categories).map(g=>new Option(tr(g),g)));
+ $("group").value=selected;
+}
+
+function updateCategories(selected){
+ const group=$("group").value;
+ $("category").replaceChildren(...categories[group].map(c=>new Option(tr(c),c)));
+ if(categories[group].includes(selected))$("category").value=selected;
+ updatePartArea();
+}
+
+function updatePartArea(){
+ $("partArea").hidden=!isPart();
+ $("quantityArea").hidden=isPart();
+ $("priceLabel").textContent=tr(isPart()?"amount":"price");
+ if(isPart())$("quantity").value=1;
+ choosePart(selectedPart);
+ preview();
+}
+
+function setPrice(){
+ $("price").value=$("group").value==="income"?(prices[$("category").value]||""):"";
+ preview();
+}
+
+function preview(){
+ $("preview").textContent=yen((Number($("price").value)||0)*(isPart()?1:Number($("quantity").value)||0));
+}
+
+$("group").onchange=()=>{updateCategories();setPrice();};
+$("category").onchange=()=>{updatePartArea();setPrice();};
+$("price").oninput=preview;
+$("quantity").oninput=preview;
+
+function resetForm(){
+ editing=null;
+ $("entryForm").reset();
+ $("date").value=monthKey()===dateString(today).slice(0,7)?dateString(today):monthKey()+"-01";
+ updateGroups();
+ $("quantity").value=1;
+ choosePart("1");
+ updateCategories();
+ $("formTitle").textContent=tr("formTitle");
+ $("saveButton").textContent=tr("save");
+ $("cancelButton").hidden=true;
+ $("status").textContent="";
+ setPrice();
+}
+
+$("entryForm").onsubmit=e=>{
+ e.preventDefault();
+ const r={
+ id:editing||Date.now()+"-"+Math.random().toString(36).slice(2),
+ date:$("date").value,
+ group:$("group").value,
+ category:$("category").value,
+ site:$("site").value.trim(),
+ price:Number($("price").value),
+ quantity:isPart()?1:Number($("quantity").value)
+ };
+ if(isPart())r.partNumber=selectedPart;
+ if(!valid({company:data.company,records:[r]})){
+ alert(tr("invalid"));return;
+ }
+ const next=editing?data.records.map(x=>x.id===editing?r:x):[...data.records,r];
+ if(persist({...data,records:next})){
+ year=Number(r.date.slice(0,4));
+ month=Number(r.date.slice(5,7))-1;
+ resetForm();render();
+ $("status").textContent=tr("saved");
+ }
+};
+
+function editRecord(id){
+ const r=data.records.find(x=>x.id===id);
+ if(!r)return;
+ editing=id;
+ $("date").value=r.date;
+ updateGroups(r.group);
+ updateCategories(r.category);
+ choosePart(String(r.partNumber||"1"));
+ $("site").value=r.site;
+ $("price").value=isPart()?amount(r):r.price;
+ $("quantity").value=isPart()?1:r.quantity;
+ $("formTitle").textContent=tr("editTitle");
+ $("saveButton").textContent=tr("saveEdit");
+ $("cancelButton").hidden=false;
+ preview();
+ $("entryForm").scrollIntoView({behavior:"smooth"});
+}
+
+function deleteRecord(id){
+ if(!confirm(tr("deleteConfirm")))return;
+ if(persist({...data,records:data.records.filter(r=>r.id!==id)})){
+ if(editing===id)resetForm();
+ render();
+ }
+}
+
+function sum(rs,group){
+ return rs.filter(r=>r.group===group).reduce((s,r)=>s+amount(r),0);
+}
+
+function breakdown(rs,group){
+ const result=[];
+ categories[group].forEach((name,i)=>{
+ const matched=rs.filter(r=>r.group===group&&r.category===name);
+ if(group==="income"&&name==="一棟請負"){
+ ["1","2","3","4",""].forEach((n,j)=>{
+ const list=matched.filter(r=>String(r.partNumber||"")===n);
+ if(n===""&&!list.length)return;
+ result.push({
+ name:tr(name)+" "+(n||tr("unspecified")),
+ value:list.reduce((s,r)=>s+amount(r),0),
+ count:list.length,
+ color:["#a64d79","#7456a6","#4c82b5","#4b9b83","#999999"][j]
+ });
+ });
+ }else{
+ result.push({
+ name:tr(name),
+ value:matched.reduce((s,r)=>s+amount(r),0),
+ count:matched.reduce((s,r)=>s+r.quantity,0),
+ color:colors[group][i%colors[group].length]
+ });
+ }
+ });
+ return result;
+}
+
+function chart(id,items){
+ const total=items.reduce((s,x)=>s+x.value,0);
+ const c=2*Math.PI*43;
+ let offset=0;
+ let svg='<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><circle cx="60" cy="60" r="43" fill="none" stroke="#e5e5e5" stroke-width="28"/>';
+ if(total>0)items.forEach(x=>{
+ if(x.value<=0)return;
+ const len=x.value/total*c;
+ svg+=`<circle cx="60" cy="60" r="43" fill="none" stroke="${x.color}" stroke-width="28" stroke-dasharray="${len} ${c-len}" stroke-dashoffset="${-offset}" transform="rotate(-90 60 60)"/>`;
+ offset+=len;
+ });
+ svg+="</svg>";
+ $(id).innerHTML=svg+items.map(x=>`<div class="legend"><span class="dot" style="background:${x.color}"></span><strong>${esc(x.name)}</strong><br>${x.count===undefined?"":x.count+(lang==="en"?" entries / ":"件 ／ ")}${yen(x.value)} ／ ${total?(x.value/total*100).toFixed(1):"0.0"}%</div>`).join("");
+}
+
+function categoryLabel(r){
+ return tr(r.category)+(r.category==="一棟請負"?" "+(r.partNumber||tr("unspecified")):"");
+}
+
+function render(){
+ const rs=records(),income=sum(rs,"income"),deduction=sum(rs,"deduction");
+ const expense=sum(rs,"expense"),spending=deduction+expense,profit=income-spending;
+ $("companyTitle").textContent=data.company;
+ $("companyInput").value=data.company;
+ $("monthTitle").textContent=monthLabel();
+ $("reportMonth").textContent=monthLabel()+(lang==="en"?" Monthly report":" 月次収支報告（税込）");
+ $("totalIncome").textContent=yen(income);
+ $("totalExpense").textContent=yen(spending);
+ $("totalProfit").textContent=yen(profit);
+ $("totalProfit").className="big "+(profit<0?"minus":"plus");
+
+ chart("incomeChartBody",breakdown(rs,"income"));
+ chart("deductionChartBody",breakdown(rs,"deduction"));
+ chart("balanceChartBody",profit>=0?[
+ {name:tr("spending"),value:spending,color:"#c73535"},
+ {name:tr("profit"),value:profit,color:"#17643d"}
+ ]:[
+ {name:tr("covered"),value:income,color:"#dc801e"},
+ {name:tr("deficit"),value:-profit,color:"#c73535"}
+ ]);
+
+ $("expenseDetails").innerHTML=
+ `<p>${tr("deductionTotal")}：${yen(deduction)}</p>`+
+ breakdown(rs,"expense").map(x=>`<p>${esc(x.name)}：${yen(x.value)}</p>`).join("")+
+ `<hr><strong>${tr("expenseTotal")}：${yen(expense)}</strong><p><strong>${tr("spending")}：${yen(spending)}</strong></p>`;
+
+ $("records").replaceChildren();
+ if(!rs.length)$("records").textContent=tr("empty");
+
+ rs.forEach(r=>{
+ const box=document.createElement("div");
+ box.className="record";
+ const desc=document.createElement("div");
+ desc.textContent=r.date+" ｜ "+tr(r.group)+" ｜ "+categoryLabel(r)+" ｜ "+r.site+" ｜ "+r.quantity+(lang==="en"?" entries":"件")+" ｜ "+yen(amount(r));
+ const edit=document.createElement("button");
+ edit.textContent=tr("edit");
+ edit.onclick=()=>editRecord(r.id);
+ const del=document.createElement("button");
+ del.textContent=tr("delete");
+ del.className="red";
+ del.onclick=()=>deleteRecord(r.id);
+ box.append(desc,edit,del);
+ $("records").append(box);
+ });
+
+ $("printTable").innerHTML="<table><thead><tr>"+
+ ["date","type","category","site","quantity","total"].map(k=>`<th>${tr(k)}</th>`).join("")+
+ "</tr></thead><tbody>"+
+ rs.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(tr(r.group))}</td><td>${esc(categoryLabel(r))}</td><td>${esc(r.site)}</td><td>${r.quantity}</td><td>${yen(amount(r))}</td></tr>`).join("")+
+ "</tbody></table>";
+}
+
+function applyLanguage(){
+ document.documentElement.lang=lang;
+ $("language").value=lang;
+ document.querySelectorAll("[data-t]").forEach(e=>e.textContent=tr(e.dataset.t));
+ const group=$("group").value||"income";
+ const category=$("category").value;
+ updateGroups(group);
+ updateCategories(category);
+ $("formTitle").textContent=tr(editing?"editTitle":"formTitle");
+ $("saveButton").textContent=tr(editing?"saveEdit":"save");
+ $("status").textContent="";
+ preview();render();
+}
+
+$("language").onchange=e=>{
+ lang=e.target.value==="en"?"en":"ja";
+ try{localStorage.setItem(LANGKEY,lang);}catch(e){}
+ applyLanguage();
+};
+
+function download(content,type,filename){
+ const url=URL.createObjectURL(new Blob([content],{type}));
+ const a=document.createElement("a");
+ a.href=url;a.download=filename;
+ document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+
+function csvCell(v){
+ let s=String(v??"");
+ if(typeof v==="string"&&/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;
+ return '"'+s.replace(/"/g,'""')+'"';
+}
+
+function exportCSV(){
+ const rs=records(),income=sum(rs,"income"),deduction=sum(rs,"deduction"),expense=sum(rs,"expense");
+ const rows=[
+ [tr("company"),data.company],
+ ["Month",monthKey()],
+ [tr("revenue"),income],
+ [tr("deductionTotal"),deduction],
+ [tr("expenseTotal"),expense],
+ [tr("spending"),deduction+expense],
+ [tr("profit"),income-deduction-expense],
+ [],
+ ["date","type","category","site","price","quantity","total"].map(tr),
+ ...rs.map(r=>[r.date,tr(r.group),categoryLabel(r),r.site,r.price,r.quantity,amount(r)])
+ ];
+ download("\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n"),"text/csv;charset=utf-8","GOLITECH-"+monthKey()+".csv");
+}
+
+function backup(){
+ if(blocked){alert(tr("loadError"));return;}
+ download(JSON.stringify(data,null,2),"application/json","GOLITECH-backup-"+dateString(new Date())+".json");
+}
+
+$("restoreFile").onchange=async e=>{
+ try{
+ const file=e.target.files[0];
+ if(!file)return;
+ const restored=JSON.parse(await file.text());
+ if(!valid(restored))throw Error();
+ if(confirm(tr("restoreConfirm"))&&persist(restored,true)){
+ resetForm();applyLanguage();alert(tr("restored"));
+ }
+ }catch(e){alert(tr("restoreError"));}
+ finally{$("restoreFile").value="";}
+};
+
+resetForm();
+applyLanguage();
+</script>
+</body>
+</html>
